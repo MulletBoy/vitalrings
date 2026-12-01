@@ -89,6 +89,9 @@ LATEST_METRICS = (
     BREATHING_DISTURBANCES,
     SLEEPING_WRIST_TEMPERATURE,
 )
+# One reading a night; the newest night in the statistics stands in when the
+# source's sensor has no value.
+NIGHT_METRICS = (BREATHING_DISTURBANCES, SLEEPING_WRIST_TEMPERATURE)
 # Statistics are always read in these units.
 STATISTIC_UNITS = {"mass": UnitOfMass.KILOGRAMS, "temperature": UnitOfTemperature.CELSIUS}
 # How far back the hourly heart rate is read: last night and the day before it.
@@ -279,6 +282,11 @@ class VitalRingsManager:
                     "window_days": BASELINE_DAYS[metric],
                 }
             )
+            # One reading a night: when the source's sensor has no value (new,
+            # or not restored after a restart), the newest night in the
+            # statistics is the latest reading.
+            if metric in NIGHT_METRICS and "value" not in metrics[metric]:
+                metrics[metric]["value"] = _round(days[-1].mean, 2)
 
         # The last day's average of the spot readings, which the rings are scored on.
         for metric, hours_with_readings in await self._async_day_readings(now):

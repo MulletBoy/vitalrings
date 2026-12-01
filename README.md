@@ -124,6 +124,7 @@ and restart.
 
 | Version | In short |
 |---|---|
+| **1.1.1** | The overnight part stays on the card after Home Assistant restarts. When the source has no current reading for breathing disturbances or wrist temperature (a new sensor, or one that lost its value in a restart), the newest night from the history is shown. |
 | **1.1.0** | New overnight part on the card: breathing disturbances and sleeping wrist temperature, each with a 30-night chart and your usual range. Shown only when your watch measures them (Life Dashboard 1.8.0, iPhone app 1.15.0). The rings and their scores are unchanged. Sensors a source adds later are now picked up without a restart. |
 | **1.0.1** | Heart, Recovery, Breathing and Blood oxygen are now scored on your average over the last 24 hours. In 1.0.0 they used the latest single reading, so one low spot reading could empty a ring until the next one arrived. The row shows the average, with the latest reading beside it. |
 | **1.0.0** | First release: six rings scored against published benchmarks in two sets (Vitals and Fitness) with an explanation on every ring, real sleeping and awake heart rate averages, the heart rate, VO2 max and weight charts, nine sensors, and the card in three presets. |

@@ -729,6 +729,29 @@ async def test_overnight_vitals_appear_when_the_source_adds_them(
         assert len(response["result"]["points"]) >= 29
 
 
+async def test_overnight_vitals_fall_back_to_the_newest_night(hass: HomeAssistant) -> None:
+    entry = await setup_entry(hass)
+    EXTRA_DAILY.update(
+        {"breathing_disturbances": (2.0, 4.0), "sleeping_wrist_temperature": (36.0, 36.4)}
+    )
+    add_night_sensors(hass)
+    # After a restart the source's sensors can be without a value until the
+    # next reading, while the statistics still hold every night.
+    for key in NIGHT_SENSORS:
+        hass.states.async_set(entity_id(key), "unknown")
+    manager = entry.runtime_data
+    manager._follow(manager.source.entities(hass, SOURCE_ENTRY_ID))
+    await manager.async_refresh()
+    breathing = manager.metrics["breathing_disturbances"]
+    assert 2.0 <= breathing["value"] <= 4.0
+    assert "measured_at" not in breathing
+    assert 36.0 <= manager.metrics["sleeping_wrist_temperature"]["value"] <= 36.4
+    # Other metrics get no such stand-in: their latest value is a spot reading.
+    hass.states.async_set(entity_id("respiratory_rate"), "unknown")
+    await manager.async_refresh()
+    assert "value" not in manager.metrics.get("respiratory_rate", {})
+
+
 async def test_wrist_temperature_in_fahrenheit_and_impossible_values(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass)
     add_night_sensors(hass)

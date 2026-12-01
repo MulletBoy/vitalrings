@@ -1954,7 +1954,7 @@ var Fe = se`
       transition: none;
     }
   }
-`, mt, Ie = "1.1.0", q = "vital-rings-card", x = 36e5, C = 24 * x, Ve = [{
+`, mt, Ie = "1.1.1", q = "vital-rings-card", x = 36e5, C = 24 * x, Ve = [{
   key: "vitals",
   label: "Vitals",
   score: "vitals_score",
