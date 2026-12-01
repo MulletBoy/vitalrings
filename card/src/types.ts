@@ -9,7 +9,7 @@ export interface HomeAssistant {
   states: Record<string, HassEntity>;
   entities?: Record<string, { platform?: string }>;
   locale?: { language?: string; time_format?: string };
-  config?: { time_zone?: string; unit_system?: { mass?: string } };
+  config?: { time_zone?: string; unit_system?: { mass?: string; temperature?: string } };
   callWS?: <T>(message: Record<string, unknown>) => Promise<T>;
 }
 
@@ -36,6 +36,9 @@ export const COLOR_KEYS = [
   "weight",
   "bmi",
   "height",
+  // Overnight: breathing disturbances and wrist temperature
+  "disturbances",
+  "wrist",
   // "Synced ... ago" marker
   "fresh",
   "recent",
@@ -62,6 +65,8 @@ export interface VitalRingsCardConfig {
   show_heart?: boolean;
   show_vitals?: boolean;
   show_body?: boolean;
+  /** Breathing disturbances and wrist temperature, where the watch measures them. */
+  show_night?: boolean;
   /** Hours on the heart rate chart when the card opens: 24, 48 or 168. */
   heart_hours?: number;
   /** Period of the VO2 max and weight charts when the card opens. */

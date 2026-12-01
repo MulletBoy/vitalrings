@@ -13,19 +13,29 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfLength, UnitOfMass
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    UnitOfLength,
+    UnitOfMass,
+    UnitOfTemperature,
+)
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
-from homeassistant.util.unit_conversion import DistanceConverter, MassConverter
+from homeassistant.util.unit_conversion import (
+    DistanceConverter,
+    MassConverter,
+    TemperatureConverter,
+)
 
 from .const import (
     AWAKE_HEART_RATE,
     AWAKE_HEART_RATE_PREVIOUS,
     BASELINE_DAYS,
     BMI,
+    BREATHING_DISTURBANCES,
     CONF_BIRTH_YEAR,
     CONF_SEX,
     CONF_SOURCE,
@@ -53,6 +63,7 @@ from .const import (
     RING_SETS,
     SERIES_METRICS,
     SLEEPING_HEART_RATE,
+    SLEEPING_WRIST_TEMPERATURE,
     VO2_MAX,
     WEIGHT,
     WORKOUT_HEART_RATE,
@@ -75,9 +86,11 @@ LATEST_METRICS = (
     VO2_MAX,
     WEIGHT,
     HEIGHT,
+    BREATHING_DISTURBANCES,
+    SLEEPING_WRIST_TEMPERATURE,
 )
 # Statistics are always read in these units.
-STATISTIC_UNITS = {"mass": UnitOfMass.KILOGRAMS}
+STATISTIC_UNITS = {"mass": UnitOfMass.KILOGRAMS, "temperature": UnitOfTemperature.CELSIUS}
 # How far back the hourly heart rate is read: last night and the day before it.
 HEART_RATE_LOOKBACK = timedelta(hours=50)
 
@@ -105,6 +118,7 @@ class VitalRingsManager:
         self.synced: datetime | None = None
         self._listeners: list[Callable[[], None]] = []
         self._unsubscribe: list[CALLBACK_TYPE] = []
+        self._unfollow: CALLBACK_TYPE | None = None
         self._previous_wake: tuple[date, datetime | None] | None = None
         # One statistics read at a time, however many charts ask at once.
         self._statistics_lock = asyncio.Lock()
@@ -118,22 +132,30 @@ class VitalRingsManager:
 
     async def async_setup(self) -> None:
         """Find the source's entities and start following them."""
-        self.entities = self.source.entities(self.hass, self.source_entry_id)
-        if self.entities:
-            self._unsubscribe.append(
-                async_track_state_change_event(
-                    self.hass, list(self.entities.values()), self._handle_source_change
-                )
-            )
+        self._follow(self.source.entities(self.hass, self.source_entry_id))
         self._unsubscribe.append(
             async_track_time_interval(self.hass, self._handle_timer, REFRESH_INTERVAL)
         )
         # The recorder answers once Home Assistant has started.
         self._unsubscribe.append(async_at_started(self.hass, self._handle_started))
 
+    def _follow(self, entities: dict[str, str]) -> None:
+        """Follow these entities of the source, in place of the ones followed so far."""
+        if self._unfollow is not None:
+            self._unfollow()
+            self._unfollow = None
+        self.entities = entities
+        if entities:
+            self._unfollow = async_track_state_change_event(
+                self.hass, list(entities.values()), self._handle_source_change
+            )
+
     async def async_unload(self) -> None:
         """Stop following the source."""
         self._debouncer.async_shutdown()
+        if self._unfollow is not None:
+            self._unfollow()
+            self._unfollow = None
         while self._unsubscribe:
             self._unsubscribe.pop()()
 
@@ -153,6 +175,11 @@ class VitalRingsManager:
         self._debouncer.async_schedule_call()
 
     async def _handle_timer(self, now: datetime) -> None:
+        # A source adds a sensor the first time its phone sends that kind of
+        # reading, which can be long after VitalRings was set up.
+        entities = self.source.entities(self.hass, self.source_entry_id)
+        if entities != self.entities:
+            self._follow(entities)
         await self.async_refresh()
 
     async def _handle_started(self, hass: HomeAssistant) -> None:
@@ -192,7 +219,7 @@ class VitalRingsManager:
         return state
 
     def _latest(self, metric: str) -> float | None:
-        """The source entity's value, in kilograms or metres where that applies."""
+        """The source entity's value, in kilograms, metres or degrees Celsius where that applies."""
         state = self._state(metric)
         if state is None:
             return None
@@ -203,6 +230,12 @@ class VitalRingsManager:
                 value = MassConverter.convert(value, unit, UnitOfMass.KILOGRAMS)
             if value is not None and metric == HEIGHT and unit in DistanceConverter.VALID_UNITS:
                 value = DistanceConverter.convert(value, unit, UnitOfLength.METERS)
+            if (
+                value is not None
+                and metric == SLEEPING_WRIST_TEMPERATURE
+                and unit in TemperatureConverter.VALID_UNITS
+            ):
+                value = TemperatureConverter.convert(value, unit, UnitOfTemperature.CELSIUS)
         except ValueError:
             return None
         return number(value, LIMITS[metric])

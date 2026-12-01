@@ -35,7 +35,7 @@ import {
   type VitalRingsCardConfig,
 } from "./types";
 
-export const CARD_VERSION = "1.0.1";
+export const CARD_VERSION = "1.1.0";
 const CARD_TAG = "vital-rings-card";
 
 const HOUR = 3_600_000;
@@ -130,8 +130,14 @@ const TREND: Record<TrendRange, { label: string; days: number; period: string }>
   all: { label: "All", days: 365 * 19, period: "month" },
 };
 
-type ChartId = "heart" | "vo2" | "weight";
-const CHARTS: ChartId[] = ["heart", "vo2", "weight"];
+type ChartId = "heart" | "vo2" | "weight" | "disturbances" | "wrist";
+const CHARTS: ChartId[] = ["heart", "vo2", "weight", "disturbances", "wrist"];
+
+/** The figures a watch measures over a night; each has a chart of the last nights. */
+const NIGHT_DAYS = 30;
+const NIGHT_CHARTS = { disturbances: "breathing_disturbances", wrist: "sleeping_wrist_temperature" } as const;
+type NightChart = keyof typeof NIGHT_CHARTS;
+const isNight = (chart: ChartId): chart is NightChart => chart in NIGHT_CHARTS;
 
 // How often an open card asks again, in minutes.
 const SUMMARY_EVERY = 2;
@@ -218,6 +224,7 @@ export class VitalRingsCard extends LitElement {
       show_heart: true,
       show_vitals: true,
       show_body: true,
+      show_night: true,
       ...config,
     };
     const hours = Number(this._config.heart_hours);
@@ -232,6 +239,7 @@ export class VitalRingsCard extends LitElement {
   getCardSize(): number {
     const config = this._config;
     return 4 + (config?.show_heart ? 4 : 0) + (config?.show_vitals ? 4 : 0) + (config?.show_body ? 4 : 0);
+    // The overnight part adds nothing here: most watches do not measure it.
   }
 
   getGridOptions(): Record<string, number | string> {
@@ -312,6 +320,9 @@ export class VitalRingsCard extends LitElement {
     if (chart === "heart") {
       return { metric: "heart_rate", period: "hour", start: Date.now() - this._heartHours * HOUR };
     }
+    if (isNight(chart)) {
+      return { metric: NIGHT_CHARTS[chart], period: "day", start: Date.now() - NIGHT_DAYS * DAY };
+    }
     const range = TREND[chart === "vo2" ? this._vo2Range : this._weightRange];
     return {
       metric: chart === "vo2" ? "vo2_max" : "weight",
@@ -323,6 +334,8 @@ export class VitalRingsCard extends LitElement {
   private _wanted(chart: ChartId): boolean {
     const config = this._config;
     if (chart === "heart") return config?.show_heart !== false;
+    // Only asked for when the integration reports the figure: most watches do not measure it.
+    if (isNight(chart)) return config?.show_night !== false && this._metric(NIGHT_CHARTS[chart]) !== undefined;
     return chart === "vo2" ? config?.show_vitals !== false : config?.show_body !== false;
   }
 
@@ -399,6 +412,10 @@ export class VitalRingsCard extends LitElement {
       config.show_vitals ? this._renderVitals() : nothing,
       config.show_body ? this._renderBody() : nothing,
     ].filter((part) => part !== nothing);
+    // The overnight part spans the card below the others, so it does not count for their columns.
+    const columns = panels.length;
+    const night = config.show_night ? this._renderNight() : nothing;
+    if (night !== nothing) panels.push(night);
 
     return html`
       <ha-card class=${(config.tiles ?? presetTiles(config.preset)) ? "tiles" : ""} style=${styleMap(vars)}>
@@ -409,7 +426,7 @@ export class VitalRingsCard extends LitElement {
         ${message ? html`<div class="message">${message}</div>` : nothing}
         <div class="body">
           <div class="sets">${SETS.map((set) => this._renderSet(set, config.show_rows !== false))}</div>
-          ${panels.length ? html`<div class="panels n${panels.length}">${panels}</div>` : nothing}
+          ${panels.length ? html`<div class="panels n${columns}">${panels}</div>` : nothing}
         </div>
       </ha-card>
     `;
@@ -715,14 +732,14 @@ export class VitalRingsCard extends LitElement {
     return new Date(inside).toLocaleDateString(language, { month: "long", year: "numeric" });
   }
 
-  private _points(chart: ChartId, period: string, factor = 1): ChartPoint[] | null {
+  private _points(chart: ChartId, period: string, factor = 1, offset = 0): ChartPoint[] | null {
     const series = this._series[chart];
     if (!series) return null;
     return series.map((point) => ({
       at: (point.start + point.end) / 2,
-      value: point.mean * factor,
-      low: point.min * factor,
-      high: point.max * factor,
+      value: point.mean * factor + offset,
+      low: point.min * factor + offset,
+      high: point.max * factor + offset,
       title: this._pointTitle(point, period),
     }));
   }
@@ -918,6 +935,117 @@ export class VitalRingsCard extends LitElement {
     `;
   }
 
+  private get _fahrenheit(): boolean {
+    return (this.hass?.config?.unit_system?.temperature ?? "").includes("F");
+  }
+
+  /** One overnight figure: the last nights as a chart, and the newest night as a tile. */
+  private _nightBlock(
+    chart: NightChart,
+    options: { name: string; unit: string; digits: number; minSpan: number; factor?: number; offset?: number },
+    tile: TemplateResult,
+  ): TemplateResult {
+    const points = this._points(chart, "day", options.factor ?? 1, options.offset ?? 0);
+    const to = this._now;
+    const from = to - NIGHT_DAYS * DAY;
+    return html`
+      <div class="night-block">
+        <div class="sub-head"><span>${options.name}</span><span>${NIGHT_DAYS} nights</span></div>
+        ${points === null
+          ? html`<div class="chart-empty">${"Loading\u2026"}</div>`
+          : renderChart({
+              kind: `k-${chart}`,
+              points,
+              domain: [from, to],
+              ticks: this._dateTicks(from, to),
+              unit: options.unit,
+              digits: options.digits,
+              label: options.name,
+              markers: true,
+              smooth: false,
+              minSpan: options.minSpan,
+              hover: this._hoverOf(chart),
+              onHover: (index) => this._setHover(chart, index),
+              description: `${options.name} over the last ${NIGHT_DAYS} nights`,
+            })}
+        <div class="stats" style="margin-top:12px">${tile}</div>
+      </div>
+    `;
+  }
+
+  /** Breathing disturbances and wrist temperature: only for a watch that measures them. */
+  private _renderNight(): TemplateResult | typeof nothing {
+    if (!this._summary) return nothing;
+    const disturbances = this._metric("breathing_disturbances");
+    const wrist = this._metric("sleeping_wrist_temperature");
+    const blocks: TemplateResult[] = [];
+
+    const events = field(disturbances);
+    if (events !== null) {
+      const measured = disturbances?.measured_at ? Date.parse(disturbances.measured_at) : NaN;
+      const usual = this._usual(disturbances, 1);
+      blocks.push(
+        this._nightBlock(
+          "disturbances",
+          { name: "Breathing disturbances", unit: "/h", digits: 1, minSpan: 4 },
+          this._stat(
+            "disturbances",
+            Number.isFinite(measured)
+              ? `Night to ${formatWeekday(measured, this._language, this._timeZone)}`
+              : "Latest night",
+            html`<b>${show(events, 1)}</b> per hour of sleep`,
+            this._range(disturbances, 2),
+            usual || "Interruptions in your breathing; fewer is better",
+            true,
+          ),
+        ),
+      );
+    }
+
+    const celsius = field(wrist);
+    if (celsius !== null) {
+      const fahrenheit = this._fahrenheit;
+      const factor = fahrenheit ? 1.8 : 1;
+      const offset = fahrenheit ? 32 : 0;
+      const unit = fahrenheit ? "\u00b0F" : "\u00b0C";
+      const average = field(wrist, "average");
+      const low = field(wrist, "low");
+      const high = field(wrist, "high");
+      const absolute = `${show(celsius * factor + offset, 1)} ${unit}`;
+      // Skin temperature differs from person to person: the change from your own usual is what tells.
+      const change = average !== null && (wrist?.days ?? 0) > 2 ? (celsius - average) * factor : null;
+      const sign = change === null ? "" : change > 0.049 ? "+" : change < -0.049 ? "\u2212" : "\u00b1";
+      const usual =
+        low !== null && high !== null
+          ? ` \u00b7 usual ${show(low * factor + offset, 1)}\u2013${show(high * factor + offset, 1)}`
+          : "";
+      blocks.push(
+        this._nightBlock(
+          "wrist",
+          { name: "Wrist temperature", unit, digits: 1, minSpan: 1.5 * factor, factor, offset },
+          this._stat(
+            "wrist",
+            change === null ? "Latest night" : "Latest night, against your usual",
+            change === null
+              ? html`<b>${show(celsius * factor + offset, 1)}</b> ${unit}`
+              : html`<b>${sign}${show(Math.abs(change), 1)}</b> ${unit}`,
+            this._range(wrist, 0.6),
+            change === null ? "Measured while you sleep" : `${absolute}${usual}`,
+            true,
+          ),
+        ),
+      );
+    }
+
+    if (!blocks.length) return nothing;
+    return html`
+      <div class="section night">
+        <div class="section-head"><span>Overnight</span></div>
+        <div class="night-grid ${blocks.length > 1 ? "two" : ""}">${blocks}</div>
+      </div>
+    `;
+  }
+
   private _renderBody(): TemplateResult | typeof nothing {
     const weight = this._metric("weight");
     const height = this._metric("height");
@@ -1012,7 +1140,8 @@ if (!window.customCards.some((card) => card.type === CARD_TAG)) {
   window.customCards.push({
     type: CARD_TAG,
     name: "Vital Rings",
-    description: "Two sets of rings scored against health benchmarks, a heart rate chart, VO2 max and weight.",
+    description:
+      "Two sets of rings scored against health benchmarks, a heart rate chart, VO2 max, weight and overnight vitals.",
     preview: true,
   });
 }

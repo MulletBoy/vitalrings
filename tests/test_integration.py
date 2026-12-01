@@ -125,6 +125,8 @@ DAILY = {
 
 # Metrics the fake recorder has no rows for (filled by a test, emptied before each).
 NO_STATISTICS: set[str] = set()
+# Daily rows for metrics only some phones send (filled by a test, emptied before each).
+EXTRA_DAILY: dict[str, tuple[float, float]] = {}
 
 
 async def fake_statistics(self, statistic_ids, start, end, period):
@@ -136,8 +138,9 @@ async def fake_statistics(self, statistic_ids, start, end, period):
             continue
         if period == "hour" and key == "heart_rate":
             result[statistic_id] = heart_rate_hours(start, end)
-        elif key in DAILY:
-            result[statistic_id] = daily_rows(start, min(end, NOW), *DAILY[key])
+        elif key in DAILY or key in EXTRA_DAILY:
+            values = DAILY.get(key) or EXTRA_DAILY[key]
+            result[statistic_id] = daily_rows(start, min(end, NOW), *values)
     return result
 
 
@@ -145,6 +148,7 @@ async def fake_statistics(self, statistic_ids, start, end, period):
 async def _setup(hass: HomeAssistant, hass_storage, freezer):
     freezer.move_to(NOW)
     NO_STATISTICS.clear()
+    EXTRA_DAILY.clear()
     await hass.config.async_set_time_zone("Australia/Sydney")
     with patch.object(VitalRingsManager, "_async_statistics", fake_statistics):
         yield
@@ -636,3 +640,106 @@ async def test_one_odd_reading_does_not_empty_a_ring(hass: HomeAssistant) -> Non
     oxygen = manager.metrics["oxygen_saturation"]
     assert (oxygen["scored"], oxygen["basis"], oxygen["score"]) == (90, "latest", 0)
     assert "average_24h" not in oxygen
+
+
+NIGHT_SENSORS = {
+    "breathing_disturbances": (
+        "3.4",
+        {"unit_of_measurement": "events/h", "measured_at": "2030-03-09T20:10:00+00:00"},
+    ),
+    "sleeping_wrist_temperature": ("36.21", {"unit_of_measurement": "°C"}),
+}
+
+
+def add_night_sensors(hass: HomeAssistant) -> None:
+    """The sensors Life Dashboard adds the first time a phone sends these readings."""
+    registry = er.async_get(hass)
+    source = hass.config_entries.async_get_entry(SOURCE_ENTRY_ID)
+    for key, (state, attributes) in NIGHT_SENSORS.items():
+        registry.async_get_or_create(
+            "sensor",
+            "life_dashboard",
+            f"{SOURCE_ENTRY_ID}_{key}",
+            config_entry=source,
+            suggested_object_id=f"phone_{key}",
+        )
+        hass.states.async_set(entity_id(key), state, attributes)
+
+
+async def test_overnight_vitals_are_absent_without_their_sensors(hass: HomeAssistant) -> None:
+    entry = await setup_entry(hass)
+    metrics = entry.runtime_data.metrics
+    assert "breathing_disturbances" not in metrics
+    assert "sleeping_wrist_temperature" not in metrics
+
+
+async def test_overnight_vitals_appear_when_the_source_adds_them(
+    hass: HomeAssistant, freezer, hass_ws_client
+) -> None:
+    entry = await setup_entry(hass)
+    rings = {key: entry.runtime_data.metrics[key] for key in ("vitals_score", "fitness_score")}
+
+    # The phone's app is updated later: the sensors and their statistics appear.
+    EXTRA_DAILY.update(
+        {"breathing_disturbances": (2.0, 4.0), "sleeping_wrist_temperature": (36.0, 36.4)}
+    )
+    add_night_sensors(hass)
+    freezer.tick(timedelta(minutes=16))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    metrics = entry.runtime_data.metrics
+    breathing = metrics["breathing_disturbances"]
+    assert breathing["value"] == 3.4
+    assert breathing["measured_at"] == "2030-03-09T20:10:00+00:00"
+    assert breathing["low"] == 2 and breathing["high"] == 4
+    assert breathing["average_7d"] == 4
+    assert breathing["window_days"] == 30
+    wrist = metrics["sleeping_wrist_temperature"]
+    assert wrist["value"] == 36.21
+    assert 36.0 < wrist["average"] < 36.4
+    # They are figures beside the rings: no score, and the rings are as they were.
+    assert "score" not in breathing and "score" not in wrist
+    assert {key: metrics[key] for key in rings} == rings
+
+    # A new reading is followed like any other sensor of the source.
+    hass.states.async_set(
+        entity_id("breathing_disturbances"), "5.1", {"unit_of_measurement": "events/h"}
+    )
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=15))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.metrics["breathing_disturbances"]["value"] == 5.1
+
+    client = await hass_ws_client(hass)
+    for metric in NIGHT_SENSORS:
+        await client.send_json_auto_id(
+            {
+                "type": "vital_rings/series",
+                "entity_id": "sensor.sample_sleeping_heart_rate",
+                "metric": metric,
+                "period": "day",
+                "start": (NOW - timedelta(days=30)).isoformat(),
+            }
+        )
+        response = await client.receive_json()
+        assert response["success"]
+        assert response["result"]["metric"] == metric
+        assert len(response["result"]["points"]) >= 29
+
+
+async def test_wrist_temperature_in_fahrenheit_and_impossible_values(hass: HomeAssistant) -> None:
+    entry = await setup_entry(hass)
+    add_night_sensors(hass)
+    hass.states.async_set(
+        entity_id("sleeping_wrist_temperature"), "97.52", {"unit_of_measurement": "°F"}
+    )
+    hass.states.async_set(
+        entity_id("breathing_disturbances"), "900", {"unit_of_measurement": "events/h"}
+    )
+    manager = entry.runtime_data
+    manager._follow(manager.source.entities(hass, SOURCE_ENTRY_ID))
+    await manager.async_refresh()
+    assert manager.metrics["sleeping_wrist_temperature"]["value"] == 36.4
+    assert "breathing_disturbances" not in manager.metrics

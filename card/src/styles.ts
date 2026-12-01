@@ -27,6 +27,8 @@ export const styles = css`
     --_weight: var(--vr-weight, var(--vital-rings-weight-color, #8b5cf6));
     --_bmi: var(--vr-bmi, var(--vital-rings-bmi-color, #14b8a6));
     --_height: var(--vr-height, var(--vital-rings-height-color, #6366f1));
+    --_disturbances: var(--vr-disturbances, var(--vital-rings-disturbances-color, #0ea5e9));
+    --_wrist: var(--vr-wrist, var(--vital-rings-wrist-color, #f97316));
     --_fresh: var(--vr-fresh, var(--vital-rings-fresh-color, #22c55e));
     --_recent: var(--vr-recent, var(--vital-rings-recent-color, #f59e0b));
     --_stale: var(--vr-stale, var(--vital-rings-stale-color, #ef4444));
@@ -336,6 +338,18 @@ export const styles = css`
   .section.body {
     --tint: var(--vr-body-tint, var(--_weight));
   }
+  .section.night {
+    --tint: var(--vr-night-tint, var(--_disturbances));
+  }
+  /* Overnight: one block per figure, each a chart with its tile below */
+  .night-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px 28px;
+  }
+  .night-grid .sub-head {
+    margin-top: 0;
+  }
   .sub-head {
     display: flex;
     align-items: center;
@@ -405,6 +419,12 @@ export const styles = css`
   }
   .k-height {
     --k: var(--_height);
+  }
+  .k-disturbances {
+    --k: var(--_disturbances);
+  }
+  .k-wrist {
+    --k: var(--_wrist);
   }
 
   /* Figures: name, value, and where the value sits in the usual range */
@@ -797,8 +817,13 @@ export const styles = css`
       column-gap: 12px;
     }
     .panels > .section.heart,
+    .panels > .section.night,
+    .panels.n0 > .section,
     .panels.n1 > .section {
       grid-column: 1 / -1;
+    }
+    .night-grid.two {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
   }
 

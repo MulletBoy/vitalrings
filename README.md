@@ -78,6 +78,10 @@ More may follow.
   and sex.
 - **Body**: weight with its trend, body mass index and height, and a weight
   chart over 3 months to everything you have.
+- **Overnight** (only when your watch measures them): breathing disturbances
+  per hour of sleep and sleeping wrist temperature, each with a chart of the
+  last 30 nights and where last night sits against your usual. They are
+  figures beside the rings and do not change any score.
 
 ## What you need
 
@@ -86,6 +90,14 @@ More may follow.
   newer with its iOS companion app, which sends Apple Health data to Home
   Assistant. It is the only supported source so far; others can be added
   through a small adapter, see [Adding a source](#adding-a-source).
+- For the overnight part: Life Dashboard 1.8.0 or newer and its iPhone app
+  1.15.0 or newer. Breathing disturbances also need iOS 18 and an Apple Watch
+  Series 9, Ultra 2 or later; wrist temperature needs a watch with that
+  sensor, worn to sleep. Switch on Wrist Temperature During Sleep
+  and Breathing Disturbances under What to send in the app. Without them the
+  part is simply not shown, and it
+  appears by itself within a quarter of an hour of the first sync that
+  brings the readings.
 - The stock Home Assistant companion app is not enough: it reports only the
   latest heart rate when it happens to sync, with no history to average.
 
@@ -112,6 +124,7 @@ and restart.
 
 | Version | In short |
 |---|---|
+| **1.1.0** | New overnight part on the card: breathing disturbances and sleeping wrist temperature, each with a 30-night chart and your usual range. Shown only when your watch measures them (Life Dashboard 1.8.0, iPhone app 1.15.0). The rings and their scores are unchanged. Sensors a source adds later are now picked up without a restart. |
 | **1.0.1** | Heart, Recovery, Breathing and Blood oxygen are now scored on your average over the last 24 hours. In 1.0.0 they used the latest single reading, so one low spot reading could empty a ring until the next one arrived. The row shows the average, with the latest reading beside it. |
 | **1.0.0** | First release: six rings scored against published benchmarks in two sets (Vitals and Fitness) with an explanation on every ring, real sleeping and awake heart rate averages, the heart rate, VO2 max and weight charts, nine sensors, and the card in three presets. |
 
@@ -152,6 +165,7 @@ entity: sensor.vitals_sleeping_heart_rate
 | `show_heart` | `true` | Heart rate chart, latest reading, awake averages and workout |
 | `show_vitals` | `true` | VO2 max chart, usual range and percentile |
 | `show_body` | `true` | Weight, body mass index, height and the weight chart |
+| `show_night` | `true` | Breathing disturbances and wrist temperature, when your watch measures them |
 | `heart_hours` | `48` | Period the heart rate chart opens on: `24`, `48` or `168` |
 | `trend_range` | `6m` | Period the VO2 max and weight charts open on: `3m`, `6m`, `1y`, `all` |
 | `weight_unit` | unit system | `kg` or `lb` |
@@ -202,6 +216,11 @@ what it measures, how it is scored, and your own reading and usual range.
   midnight when no sleep was recorded last night).
 - **Usual range** is the lowest and highest daily value of the last 30 days
   (90 days for VO2 max, which is measured only on some workouts).
+- **Breathing disturbances** and **wrist temperature** are one reading per
+  night, shown as the source reports them. Wrist temperature differs from
+  person to person, so the card leads with the change from your own 30-day
+  average. Neither is a diagnosis; a lasting rise is a reason to look closer,
+  one odd night is not.
 - **Body mass index** is weight in kilograms divided by height in metres
   squared, with the World Health Organization's adult classes.
 - Values that cannot be right (a heart rate of 900, a weight of 2 kg) are

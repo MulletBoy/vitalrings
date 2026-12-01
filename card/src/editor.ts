@@ -13,6 +13,7 @@ const LABELS: Record<string, string> = {
   show_heart: "Heart rate chart, awake averages and workout",
   show_vitals: "VO₂ max chart",
   show_body: "Body and weight",
+  show_night: "Overnight: breathing disturbances and wrist temperature",
   tiles: "Tinted boxes",
   theme_background: "Use the theme's card background",
   heart_hours: "Heart rate chart opens on",
@@ -38,6 +39,8 @@ const LABELS: Record<string, string> = {
   weight: "Weight",
   bmi: "Body mass index",
   height: "Height",
+  disturbances: "Breathing disturbances",
+  wrist: "Wrist temperature",
   fresh: "Good: synced recently, high score",
   recent: "Fair: synced hours ago, middling score",
   stale: "Poor: synced long ago, low score",
@@ -48,6 +51,7 @@ const HELPERS: Record<string, string> = {
   colors: "Any CSS colour, for example #ff2fd6. Leave a field empty to use the preset.",
   theme_background: "Off: the Synthwave preset paints its own dark card.",
   weight_unit: "Empty: follows Home Assistant's unit system.",
+  show_night: "Shown only when your watch measures them (see the README).",
 };
 
 const toggle = (name: string) => ({ name, selector: { boolean: {} } });
@@ -76,6 +80,7 @@ const SCHEMA = [
       toggle("show_heart"),
       toggle("show_vitals"),
       toggle("show_body"),
+      toggle("show_night"),
       toggle("tiles"),
       toggle("theme_background"),
     ],
@@ -131,6 +136,7 @@ export class VitalRingsCardEditor extends LitElement {
       show_heart: true,
       show_vitals: true,
       show_body: true,
+      show_night: true,
       trend_range: "6m",
       theme_background: false,
       tiles: presetTiles(this._config.preset),

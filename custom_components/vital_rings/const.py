@@ -24,6 +24,9 @@ RESPIRATORY_RATE = "respiratory_rate"
 VO2_MAX = "vo2_max"
 WEIGHT = "weight"
 HEIGHT = "height"
+# Measured over a night by some watches; shown only when the source has them.
+BREATHING_DISTURBANCES = "breathing_disturbances"
+SLEEPING_WRIST_TEMPERATURE = "sleeping_wrist_temperature"
 
 LAST_SLEEP = "last_sleep"
 LAST_WORKOUT = "last_workout"
@@ -48,6 +51,8 @@ SERIES_METRICS = (
     RESPIRATORY_RATE,
     VO2_MAX,
     WEIGHT,
+    BREATHING_DISTURBANCES,
+    SLEEPING_WRIST_TEMPERATURE,
 )
 
 # Days of daily values behind "usual" (average and range). VO2 max moves slowly
@@ -59,6 +64,8 @@ BASELINE_DAYS = {
     RESPIRATORY_RATE: 30,
     VO2_MAX: 90,
     WEIGHT: 30,
+    BREATHING_DISTURBANCES: 30,
+    SLEEPING_WRIST_TEMPERATURE: 30,
 }
 
 # Rings scored on the average of the last day instead of the latest reading:
@@ -81,6 +88,8 @@ LIMITS: dict[str, tuple[float, float]] = {
     VO2_MAX: (5, 100),
     WEIGHT: (15, 500),  # kilograms
     HEIGHT: (0.4, 2.8),  # metres
+    BREATHING_DISTURBANCES: (0, 150),  # interruptions per hour of sleep
+    SLEEPING_WRIST_TEMPERATURE: (25, 45),  # degrees Celsius
 }
 
 REFRESH_INTERVAL = timedelta(minutes=15)

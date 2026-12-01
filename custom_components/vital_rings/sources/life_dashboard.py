@@ -21,6 +21,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    BREATHING_DISTURBANCES,
     HEART_RATE,
     HEART_RATE_VARIABILITY,
     HEIGHT,
@@ -34,6 +35,7 @@ from ..const import (
     RESPIRATORY_RATE,
     RESTING_HEART_RATE,
     SERIES_METRICS,
+    SLEEPING_WRIST_TEMPERATURE,
     SOURCE_LIFE_DASHBOARD,
     VO2_MAX,
     WEIGHT,
@@ -57,6 +59,9 @@ UNIQUE_ID_KEYS = {
     "vo2_max": VO2_MAX,
     "weight": WEIGHT,
     "height": HEIGHT,
+    # Life Dashboard 1.8.0 and newer, from an iPhone with a recent Apple Watch.
+    "breathing_disturbances": BREATHING_DISTURBANCES,
+    "sleeping_wrist_temperature": SLEEPING_WRIST_TEMPERATURE,
     "last_sleep_asleep": LAST_SLEEP,
     "last_workout": LAST_WORKOUT,
     "last_health_sync": LAST_SYNC,
